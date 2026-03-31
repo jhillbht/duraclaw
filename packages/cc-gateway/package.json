@@ -16,6 +16,7 @@
     "serve": "bun run src/server.ts"
   },
   "dependencies": {
+    "@duraclaw/shared-types": "workspace:*",
     "@anthropic-ai/claude-agent-sdk": "^0.2.42"
   },
   "devDependencies": {
