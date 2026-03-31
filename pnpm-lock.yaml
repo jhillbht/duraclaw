@@ -20,6 +20,9 @@ importers:
 
   apps/orchestrator:
     dependencies:
+      '@duraclaw/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
       '@tanstack/react-router':
         specifier: ^1.121.0
         version: 1.168.10(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
