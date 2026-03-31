@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
-import { handleFileTree, handleFileContents, handleGitStatus } from './files'
+import { handleFileTree, handleFileContents, handleGitStatus } from './files.js'
 
 let tmpDir: string
 
