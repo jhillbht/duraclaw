@@ -24,6 +24,7 @@ import {
 } from '~/components/ui/select'
 import { cn } from '~/lib/utils'
 import { useWorkspaceStore } from '~/stores/workspace'
+import { ActiveStrip } from './ActiveStrip'
 import { SessionListItem } from './SessionListItem'
 import { SpawnAgentForm, type SpawnFormConfig } from './SpawnAgentForm'
 import type { SessionRecord } from './use-agent-orch-sessions'
@@ -201,6 +202,12 @@ export function SessionSidebar({
               />
             </div>
           )}
+
+          <ActiveStrip
+            sessions={sessions}
+            onSelectSession={onSelectSession}
+            selectedSessionId={selectedSessionId}
+          />
 
           <div className="space-y-2 border-b p-3">
             <Input

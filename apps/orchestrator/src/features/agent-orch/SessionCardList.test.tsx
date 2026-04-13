@@ -39,6 +39,28 @@ vi.mock('~/components/ui/badge', () => ({
   ),
 }))
 
+// Mock ActiveStrip (no-op for card list tests)
+vi.mock('./ActiveStrip', () => ({
+  ActiveStrip: () => null,
+}))
+
+// Mock @react-spring/web — render a plain div
+vi.mock('@react-spring/web', () => ({
+  animated: {
+    div: ({
+      children,
+      style: _style,
+      ...props
+    }: React.PropsWithChildren<Record<string, unknown>>) => <div {...props}>{children}</div>,
+  },
+  useSpring: () => [{ x: 0 }, { start: vi.fn() }],
+}))
+
+// Mock @use-gesture/react — return no-op bind
+vi.mock('@use-gesture/react', () => ({
+  useDrag: () => () => ({}),
+}))
+
 // Import after mocks
 import { SessionCardList } from './SessionCardList'
 
@@ -115,8 +137,8 @@ describe('SessionCardList', () => {
         onSelectSession={vi.fn()}
       />,
     )
-    const button = screen.getByRole('button')
-    expect(button.className).toContain('border-primary')
+    const card = screen.getByText('Selected').closest('[data-session-card]')
+    expect(card?.className).toContain('border-primary')
   })
 
   it('filters out archived sessions', () => {

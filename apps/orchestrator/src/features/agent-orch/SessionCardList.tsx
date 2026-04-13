@@ -1,12 +1,19 @@
 /**
  * SessionCardList — Full-width card layout for mobile session list.
+ *
+ * Swipe-left to reveal archive action, powered by @use-gesture/react + @react-spring/web.
  */
 
+import { animated, useSpring } from '@react-spring/web'
 import { useNavigate } from '@tanstack/react-router'
+import { useDrag } from '@use-gesture/react'
+import { ArchiveIcon } from 'lucide-react'
+import { useState } from 'react'
 import { Badge } from '~/components/ui/badge'
 import { ScrollArea } from '~/components/ui/scroll-area'
 import { cn } from '~/lib/utils'
 import { useWorkspaceStore } from '~/stores/workspace'
+import { ActiveStrip } from './ActiveStrip'
 import { DATE_GROUP_ORDER, getDateGroup } from './SessionSidebar'
 import { formatTimeAgo, StatusDot } from './session-utils'
 import type { SessionRecord } from './use-agent-orch-sessions'
@@ -36,10 +43,106 @@ function KataBadge({ session }: { session: SessionRecord }) {
   )
 }
 
+const SWIPE_THRESHOLD = 80
+
+function SwipeableCard({
+  session,
+  isSelected,
+  onCardClick,
+  onArchive,
+}: {
+  session: SessionRecord
+  isSelected: boolean
+  onCardClick: () => void
+  onArchive?: (archived: boolean) => void
+}) {
+  const [{ x }, api] = useSpring(() => ({ x: 0, config: { tension: 200, friction: 24 } }))
+  const [revealed, setRevealed] = useState(false)
+
+  const bind = useDrag(
+    ({ movement: [mx], active, tap }) => {
+      if (tap) {
+        onCardClick()
+        return
+      }
+      if (!active) {
+        if (mx < -SWIPE_THRESHOLD) {
+          api.start({ x: -SWIPE_THRESHOLD })
+          setRevealed(true)
+        } else {
+          api.start({ x: 0 })
+          setRevealed(false)
+        }
+        return
+      }
+      const clamped = Math.min(mx, 0)
+      api.start({ x: clamped, immediate: true })
+    },
+    { axis: 'x', filterTaps: true, rubberband: 0.2 },
+  )
+
+  const handleArchive = () => {
+    onArchive?.(!session.archived)
+    api.start({ x: 0 })
+    setRevealed(false)
+  }
+
+  const status = session.status || 'idle'
+  const numTurns = session.num_turns ?? 0
+  const displayName = session.title || session.id.slice(0, 12)
+
+  return (
+    <div className="relative overflow-hidden rounded-lg">
+      {/* Archive action behind the card */}
+      {revealed && (
+        <button
+          type="button"
+          onClick={handleArchive}
+          className="absolute inset-y-0 right-0 flex w-20 items-center justify-center bg-destructive text-destructive-foreground text-xs font-medium"
+        >
+          <ArchiveIcon className="mr-1 size-3.5" />
+          {session.archived ? 'Restore' : 'Archive'}
+        </button>
+      )}
+
+      {/* Swipeable card */}
+      <animated.div
+        {...bind()}
+        onClick={onCardClick}
+        style={{ x, touchAction: 'pan-y' }}
+        data-session-card
+        role="button"
+        tabIndex={0}
+        aria-label={`${displayName}, ${status}, ${session.updated_at ? formatTimeAgo(session.updated_at) : ''}`}
+        className={cn(
+          'relative z-10 w-full rounded-lg border bg-card p-3 text-left transition-colors',
+          isSelected && 'border-primary bg-accent',
+        )}
+      >
+        {/* Row 1: status dot + title + time-ago */}
+        <div className="flex items-center gap-2">
+          <StatusDot status={status} numTurns={numTurns} />
+          <span className="min-w-0 flex-1 truncate font-medium text-sm">{displayName}</span>
+          {session.updated_at && (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {formatTimeAgo(session.updated_at)}
+            </span>
+          )}
+        </div>
+        {/* Row 2: kata badge */}
+        <div className="mt-1 pl-4">
+          <KataBadge session={session} />
+        </div>
+      </animated.div>
+    </div>
+  )
+}
+
 export function SessionCardList({
   sessions,
   selectedSessionId,
   onSelectSession,
+  onArchiveSession,
 }: SessionCardListProps) {
   const navigate = useNavigate()
   const workspaceProjects = useWorkspaceStore((s) => s.workspaceProjects)
@@ -66,7 +169,12 @@ export function SessionCardList({
 
   return (
     <ScrollArea className="flex-1">
-      <ul className="space-y-4 p-4 list-none">
+      <ActiveStrip
+        sessions={sessions}
+        onSelectSession={handleCardClick}
+        selectedSessionId={selectedSessionId}
+      />
+      <ul className="space-y-4 p-4 list-none" style={{ overscrollBehavior: 'none' }}>
         {filteredSessions.length === 0 && (
           <p className="p-4 text-center text-sm text-muted-foreground">
             {sessions.length === 0 ? 'No sessions yet' : 'No sessions match your filters'}
@@ -83,41 +191,19 @@ export function SessionCardList({
                 {groupKey}
               </h3>
               <div className="space-y-2">
-                {groupSessions.map((session) => {
-                  const status = session.status || 'idle'
-                  const numTurns = session.num_turns ?? 0
-                  const displayName = session.title || session.id.slice(0, 12)
-                  return (
-                    <button
-                      key={session.id}
-                      type="button"
-                      data-session-card
-                      onClick={() => handleCardClick(session.id)}
-                      className={cn(
-                        'w-full rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent',
-                        selectedSessionId === session.id && 'border-primary bg-accent',
-                      )}
-                      aria-label={`${displayName}, ${status}, ${session.updated_at ? formatTimeAgo(session.updated_at) : ''}`}
-                    >
-                      {/* Row 1: status dot + title + time-ago */}
-                      <div className="flex items-center gap-2">
-                        <StatusDot status={status} numTurns={numTurns} />
-                        <span className="min-w-0 flex-1 truncate font-medium text-sm">
-                          {displayName}
-                        </span>
-                        {session.updated_at && (
-                          <span className="shrink-0 text-xs text-muted-foreground">
-                            {formatTimeAgo(session.updated_at)}
-                          </span>
-                        )}
-                      </div>
-                      {/* Row 2: kata badge */}
-                      <div className="mt-1 pl-4">
-                        <KataBadge session={session} />
-                      </div>
-                    </button>
-                  )
-                })}
+                {groupSessions.map((session) => (
+                  <SwipeableCard
+                    key={session.id}
+                    session={session}
+                    isSelected={selectedSessionId === session.id}
+                    onCardClick={() => handleCardClick(session.id)}
+                    onArchive={
+                      onArchiveSession
+                        ? (archived) => onArchiveSession(session.id, archived)
+                        : undefined
+                    }
+                  />
+                ))}
               </div>
             </li>
           )
