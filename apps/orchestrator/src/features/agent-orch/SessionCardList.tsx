@@ -57,17 +57,19 @@ function SwipeableCard({
   onCardClick: () => void
   onArchive?: (archived: boolean) => void
 }) {
-  const [{ x }, api] = useSpring(() => ({ x: 0, config: { tension: 200, friction: 24 } }))
+  const [{ x }, api] = useSpring(() => ({ x: 0, config: { tension: 250, friction: 26 } }))
   const [revealed, setRevealed] = useState(false)
 
   const bind = useDrag(
-    ({ movement: [mx], active, tap }) => {
+    ({ movement: [mx], velocity: [vx], active, tap, direction: [dx] }) => {
       if (tap) {
         onCardClick()
         return
       }
       if (!active) {
-        if (mx < -SWIPE_THRESHOLD) {
+        // Velocity-based flick: fast swipe left triggers archive even below threshold
+        const flickLeft = vx > 0.5 && dx < 0
+        if (mx < -SWIPE_THRESHOLD || flickLeft) {
           api.start({ x: -SWIPE_THRESHOLD })
           setRevealed(true)
         } else {
@@ -79,7 +81,7 @@ function SwipeableCard({
       const clamped = Math.min(mx, 0)
       api.start({ x: clamped, immediate: true })
     },
-    { axis: 'x', filterTaps: true, rubberband: 0.2 },
+    { axis: 'x', filterTaps: true, rubberband: 0.15 },
   )
 
   const handleArchive = () => {
@@ -180,7 +182,7 @@ export function SessionCardList({
   }
 
   return (
-    <ScrollArea className="flex-1">
+    <ScrollArea className="flex-1" style={{ overscrollBehavior: 'none' }}>
       <ActiveStrip
         sessions={sessions}
         onSelectSession={handleCardClick}
