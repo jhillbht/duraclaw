@@ -16,9 +16,16 @@ vi.mock('@tanstack/react-router', () => ({
 
 // Mock workspace store
 let mockWorkspaceProjects: string[] | null = null
+const mockStoreState = () => ({
+  activeWorkspace: null,
+  workspaceProjects: mockWorkspaceProjects,
+  setWorkspace: vi.fn(),
+})
 vi.mock('~/stores/workspace', () => ({
-  useWorkspaceStore: (selector: (s: { workspaceProjects: string[] | null }) => unknown) =>
-    selector({ workspaceProjects: mockWorkspaceProjects }),
+  useWorkspaceStore: (selector?: (s: ReturnType<typeof mockStoreState>) => unknown) => {
+    const state = mockStoreState()
+    return selector ? selector(state) : state
+  },
 }))
 
 // Mock ScrollArea to pass through children
@@ -38,6 +45,17 @@ vi.mock('~/components/ui/badge', () => ({
     </span>
   ),
 }))
+
+// Mock DropdownMenu components used by FilterChipBar
+vi.mock('~/components/ui/dropdown-menu', () => ({
+  DropdownMenu: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+  DropdownMenuTrigger: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+  DropdownMenuContent: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+  DropdownMenuItem: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+}))
+
+// Mock fetch for WorkspaceChip
+vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ json: () => Promise.resolve([]) }))
 
 // Mock ActiveStrip (no-op for card list tests)
 vi.mock('./ActiveStrip', () => ({
@@ -187,7 +205,10 @@ describe('SessionCardList', () => {
     render(
       <SessionCardList sessions={sessions} selectedSessionId={null} onSelectSession={vi.fn()} />,
     )
-    expect(screen.queryByTestId('badge')).toBeNull()
+    // Filter chip badges exist, but no kata badge text should appear
+    const badges = screen.queryAllByTestId('badge')
+    const kataBadges = badges.filter((b) => b.closest('[data-session-card]') !== null)
+    expect(kataBadges).toHaveLength(0)
   })
 
   it('groups sessions by date', () => {
@@ -205,8 +226,12 @@ describe('SessionCardList', () => {
     render(
       <SessionCardList sessions={sessions} selectedSessionId={null} onSelectSession={vi.fn()} />,
     )
-    expect(screen.getByText('Today')).toBeTruthy()
-    expect(screen.getByText('Yesterday')).toBeTruthy()
+    // Both sessions should be visible (within default this-week range)
+    expect(screen.getByText('Today Session')).toBeTruthy()
+    expect(screen.getByText('Yesterday Session')).toBeTruthy()
+    // Group headings exist (may have duplicates from filter chip dropdowns, so use getAllByText)
+    expect(screen.getAllByText('Today').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Yesterday').length).toBeGreaterThan(0)
   })
 
   it('renders session cards with data-session-card attribute', () => {
