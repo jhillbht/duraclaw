@@ -234,9 +234,6 @@ function AgentOrchContent() {
               selectedSessionId={selectedSessionId}
               onSelectSession={handleSelectSession}
               onArchiveSession={handleArchiveSession}
-              onRenameSession={handleRenameSession}
-              onTagSession={handleTagSession}
-              onForkSession={handleForkSession}
             />
           </div>
           <div className="flex flex-1 flex-col overflow-hidden">

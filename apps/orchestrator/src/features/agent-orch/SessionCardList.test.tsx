@@ -74,9 +74,20 @@ vi.mock('@react-spring/web', () => ({
   useSpring: () => [{ x: 0 }, { start: vi.fn() }],
 }))
 
-// Mock @use-gesture/react — return no-op bind
+// Mock @use-gesture/react — simulate tap behavior on click
 vi.mock('@use-gesture/react', () => ({
-  useDrag: () => () => ({}),
+  useDrag: (handler: (state: Record<string, unknown>) => void) => {
+    return () => ({
+      onClick: () =>
+        handler({
+          movement: [0, 0],
+          velocity: [0, 0],
+          active: false,
+          tap: true,
+          direction: [0, 0],
+        }),
+    })
+  },
 }))
 
 // Import after mocks

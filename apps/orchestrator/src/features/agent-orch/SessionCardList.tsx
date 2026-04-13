@@ -24,9 +24,6 @@ interface SessionCardListProps {
   selectedSessionId: string | null
   onSelectSession: (sessionId: string) => void
   onArchiveSession?: (sessionId: string, archived: boolean) => void
-  onRenameSession?: (sessionId: string, title: string) => void
-  onTagSession?: (sessionId: string, tag: string | null) => void
-  onForkSession?: (sessionId: string) => void
 }
 
 function KataBadge({ session }: { session: SessionRecord }) {
@@ -111,7 +108,9 @@ function SwipeableCard({
       {/* Swipeable card */}
       <animated.div
         {...bind()}
-        onClick={onCardClick}
+        onKeyDown={(e: React.KeyboardEvent) => {
+          if (e.key === 'Enter' || e.key === ' ') onCardClick()
+        }}
         style={{ x, touchAction: 'pan-y' }}
         data-session-card
         role="button"
@@ -196,9 +195,11 @@ export function SessionCardList({
       />
       <ul className="space-y-4 p-4 list-none" style={{ overscrollBehavior: 'none' }}>
         {recentSessions.length === 0 && olderSessions.length === 0 && (
-          <p className="p-4 text-center text-sm text-muted-foreground">
-            {sessions.length === 0 ? 'No sessions yet' : 'No sessions match your filters'}
-          </p>
+          <li className="list-none">
+            <p className="p-4 text-center text-sm text-muted-foreground">
+              {sessions.length === 0 ? 'No sessions yet' : 'No sessions match your filters'}
+            </p>
+          </li>
         )}
         {sortedGroupKeys.map((groupKey) => {
           const groupSessions = groups.get(groupKey) ?? []
@@ -258,9 +259,11 @@ export function SessionCardList({
                     <span className="min-w-0 flex-1 truncate">
                       {session.title || session.id.slice(0, 12)}
                     </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {formatTimeAgo(session.updated_at)}
-                    </span>
+                    {session.updated_at && (
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {formatTimeAgo(session.updated_at)}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
