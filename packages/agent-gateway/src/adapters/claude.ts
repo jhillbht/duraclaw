@@ -1,3 +1,5 @@
+import { type FSWatcher, watch } from 'node:fs'
+import * as nodePath from 'node:path'
 import type {
   ContentBlock,
   ExecuteCommand,
@@ -200,6 +202,101 @@ export async function handleCanUseTool(
   return allowed ? { behavior: 'allow' } : { behavior: 'deny', message: 'Denied by user' }
 }
 
+/** Debounce interval for conversation file watcher (ms). */
+const FILE_SYNC_DEBOUNCE_MS = 300
+
+/**
+ * Start watching the SDK session directory for conversation file changes.
+ * On each change, reads new messages via the SDK and sends them as `file_sync` events.
+ * Returns a cleanup function.
+ */
+function startConversationWatcher(
+  ws: ServerWebSocket<WsData>,
+  sessionId: string,
+  sdkSessionId: string,
+  projectPath: string,
+  signal: AbortSignal,
+): () => void {
+  const sessionsDir = nodePath.join(projectPath, '.claude', 'sessions', sdkSessionId)
+  let watcher: FSWatcher | null = null
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null
+  let lastSyncedCount = 0
+  let syncing = false
+
+  async function syncMessages() {
+    if (syncing || signal.aborted) return
+    syncing = true
+    try {
+      const { getSessionMessages } = await import('@anthropic-ai/claude-agent-sdk')
+      const rawMessages = await getSessionMessages(sdkSessionId, { dir: projectPath })
+      const messages = rawMessages
+        .filter((m: any) => m.type === 'assistant' || m.type === 'user')
+        .map((m: any) => {
+          if (m.type === 'assistant') {
+            return {
+              type: 'assistant' as const,
+              uuid: (m as any).uuid ?? '',
+              content: (m as any).message?.content ?? [],
+            }
+          }
+          return {
+            type: 'user' as const,
+            uuid: (m as any).uuid ?? '',
+            content: (m as any).message?.content ?? (m as any).message ?? '',
+          }
+        })
+
+      if (messages.length > lastSyncedCount) {
+        const newMessages = messages.slice(lastSyncedCount)
+        lastSyncedCount = messages.length
+        try {
+          ws.send(
+            JSON.stringify({
+              type: 'file_sync',
+              session_id: sessionId,
+              messages: newMessages,
+            }),
+          )
+        } catch {
+          // WS already closed
+        }
+      }
+    } catch {
+      // SDK read failed — non-fatal, will retry on next change
+    } finally {
+      syncing = false
+    }
+  }
+
+  try {
+    watcher = watch(sessionsDir, { recursive: true }, () => {
+      if (signal.aborted) return
+      if (debounceTimer) clearTimeout(debounceTimer)
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null
+        syncMessages()
+      }, FILE_SYNC_DEBOUNCE_MS)
+    })
+    console.log(`[agent-gateway] File watcher started for session ${sdkSessionId.slice(0, 12)}`)
+  } catch {
+    // Session directory may not exist yet — that's OK
+    console.log(
+      `[agent-gateway] File watcher: session dir not found for ${sdkSessionId.slice(0, 12)}, skipping`,
+    )
+  }
+
+  return () => {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
+    if (watcher) {
+      watcher.close()
+      watcher = null
+    }
+  }
+}
+
 export class ClaudeAdapter implements AgentAdapter {
   readonly name = 'claude'
 
@@ -271,6 +368,7 @@ export class ClaudeAdapter implements AgentAdapter {
     ctx.messageQueue = queue
 
     let sdkSessionId: string | null = null
+    let stopFileWatcher: (() => void) | null = null as (() => void) | null
 
     try {
       // Dynamic import -- the SDK is ESM-only
@@ -369,6 +467,17 @@ export class ClaudeAdapter implements AgentAdapter {
               model,
               tools,
             })
+
+            // Start file watcher for secondary message sync
+            if (sdkSessionId && !stopFileWatcher) {
+              stopFileWatcher = startConversationWatcher(
+                ws,
+                sessionId,
+                sdkSessionId,
+                projectPath,
+                ac.signal,
+              )
+            }
 
             // Drain command queue now that Query is available
             if (ctx.commandQueue.length > 0) {
@@ -541,7 +650,8 @@ export class ClaudeAdapter implements AgentAdapter {
         send(ws, { type: 'error', session_id: sessionId, error: errMsg })
       }
     } finally {
-      // Clean up the message queue and query reference
+      // Clean up file watcher, message queue, and query reference
+      stopFileWatcher?.()
       queue.done()
       ctx.messageQueue = null
       ctx.query = null

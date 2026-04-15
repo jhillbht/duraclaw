@@ -156,6 +156,7 @@ export type GatewayEvent =
   | TaskStartedEvent
   | TaskProgressEvent
   | TaskNotificationEvent
+  | FileSyncEvent
 
 export interface StoppedEvent {
   type: 'stopped'
@@ -227,6 +228,13 @@ export interface TaskNotificationEvent {
     tool_uses: number
     duration_ms: number
   }
+}
+
+export interface FileSyncEvent {
+  type: 'file_sync'
+  session_id: string
+  /** Messages discovered on disk that may not have arrived via the primary WS stream. */
+  messages: Array<{ type: string; uuid: string; content: unknown[] }>
 }
 
 export interface SessionInitEvent {

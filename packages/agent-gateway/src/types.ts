@@ -10,6 +10,7 @@ export type {
   ErrorEvent,
   ExecuteCommand,
   FileChangedEvent,
+  FileSyncEvent,
   GatewayCommand,
   GatewayEvent,
   GetContextUsageCommand,

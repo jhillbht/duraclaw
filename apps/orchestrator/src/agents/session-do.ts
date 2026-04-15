@@ -1435,6 +1435,97 @@ export class SessionDO extends Agent<Env, SessionState> {
         break
       }
 
+      case 'file_sync': {
+        // Secondary sync channel: merge messages discovered on disk by the gateway file watcher.
+        // Uses count-based dedup — same approach as hydrateFromGateway().
+        const localHistory = this.session.getPathLength()
+        let skipped = 0
+        let persisted = 0
+        let lastMsgId: string | null = null
+
+        if (localHistory > 0) {
+          const history = this.session.getHistory()
+          if (history.length > 0) {
+            lastMsgId = history[history.length - 1].id
+          }
+        }
+
+        for (const msg of event.messages) {
+          if (msg.type === 'user' || msg.type === 'assistant') {
+            if (skipped < localHistory) {
+              skipped++
+              continue
+            }
+          }
+
+          if (msg.type === 'user') {
+            this.turnCounter++
+            const msgId = `usr-${this.turnCounter}`
+            const sessionMsg: SessionMessage = {
+              id: msgId,
+              role: 'user',
+              parts: [
+                {
+                  type: 'text',
+                  text:
+                    typeof msg.content === 'string'
+                      ? msg.content
+                      : Array.isArray(msg.content)
+                        ? msg.content
+                            .map((c: unknown) =>
+                              typeof c === 'string'
+                                ? c
+                                : ((c as Record<string, unknown>)?.text ?? JSON.stringify(c)),
+                            )
+                            .join('')
+                        : JSON.stringify(msg.content),
+                },
+              ],
+              createdAt: new Date(),
+            }
+            try {
+              this.session.appendMessage(sessionMsg, lastMsgId)
+              lastMsgId = msgId
+              persisted++
+              this.broadcastMessage(sessionMsg)
+            } catch (err) {
+              console.error(
+                `[SessionDO:${this.ctx.id}] file_sync: failed to persist user msg:`,
+                err,
+              )
+            }
+          } else if (msg.type === 'assistant') {
+            this.turnCounter++
+            const msgId = `msg-${this.turnCounter}`
+            const sessionMsg: SessionMessage = {
+              id: msgId,
+              role: 'assistant',
+              parts: assistantContentToParts(msg.content),
+              createdAt: new Date(),
+            }
+            try {
+              this.session.appendMessage(sessionMsg, lastMsgId)
+              lastMsgId = msgId
+              persisted++
+              this.broadcastMessage(sessionMsg)
+            } catch (err) {
+              console.error(
+                `[SessionDO:${this.ctx.id}] file_sync: failed to persist assistant msg:`,
+                err,
+              )
+            }
+          }
+        }
+
+        if (persisted > 0) {
+          this.persistTurnState()
+          console.log(
+            `[SessionDO:${this.ctx.id}] file_sync: persisted ${persisted} new messages (skipped ${skipped} existing)`,
+          )
+        }
+        break
+      }
+
       case 'kata_state': {
         // PRESERVE existing side effects — store in kv and sync to registry
         try {
